@@ -1,5 +1,6 @@
 from datetime import datetime
-from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, Form
+from .analysis import analyze
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 from .db import session
 from .models import Service, Incident
 
-app = FastAPI(title="Signal", version="0.1.0")
+app = FastAPI(title="Signal", version="0.2.0")
 
 @app.exception_handler(OperationalError)
 @app.exception_handler(ProgrammingError)
@@ -59,7 +60,36 @@ def incidents(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)
               db: Session = Depends(session)):
     return db.scalars(select(Incident).order_by(Incident.id.desc()).limit(limit).offset(offset)).all()
 
-@app.get("/api/v1/incidents/{incident_id}", response_model=Report)
+class Analysis(Report):
+    windows: list[dict] | None
+
+
+@app.post("/api/v1/incidents", response_model=Analysis, status_code=201)
+def upload(file: UploadFile, service_id: int = Form(), db: Session = Depends(session)):
+    if not file or not file.filename:
+        raise HTTPException(400, "Choose a log file.")
+    if not db.get(Service, service_id):
+        raise HTTPException(404, "Service not found.")
+    limit = 2 * 1024 * 1024
+    data = file.file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(413, "Choose a file up to 2 MiB.")
+    try:
+        windows = analyze(file.filename, data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    count = sum(w["flagged"] for w in windows)
+    report = Incident(service_id=service_id, windows=windows,
+                      status="Review" if count else "Normal",
+                      summary=f"{count} of {len(windows)} observed minutes flagged")
+    db.add(report)
+    db.commit()
+    db.refresh(report)
+    return report
+
+
+@app.get("/api/v1/incidents/{incident_id}", response_model=Analysis)
 def incident(incident_id: int, db: Session = Depends(session)):
     result = db.get(Incident, incident_id)
     if not result:

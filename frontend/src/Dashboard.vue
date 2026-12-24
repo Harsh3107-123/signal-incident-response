@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import {ref,onMounted,computed} from 'vue'
 import {useRoute} from 'vue-router'
+import Analysis from './Analysis.vue'
+
+const analysis = ref<InstanceType<typeof Analysis>>()
+function openReport(id:number) {
+  analysis.value?.load(id)
+  document.getElementById('analysis')?.scrollIntoView()
+}
 import {Activity, LayoutDashboard, Server, History, Plus, RefreshCw, Database, Inbox, X} from 'lucide-vue-next'
 
 type Service={id:number,name:string,created_at:string}
@@ -62,11 +69,16 @@ onMounted(refresh)
    <div class="font-semibold text-2xl mt-3" :class="{'text-emerald-700':item.icon===Database}">{{item.value}}</div>
   </section>
  </div>
+ <Analysis v-if="route.path!='/services'" ref="analysis" :services="services" @saved="refresh"/>
  <div class="grid gap-5" :class="{'lg:grid-cols-[1.6fr_1fr]':route.path==='/'}">
   <section v-if="route.path!='/services'" class="panel">
    <h2>Recent incidents</h2><small>Latest 50 reports across your services</small>
    <div v-if="!incidents.length" class="text-center py-14"><Inbox class="mx-auto text-indigo-500 bg-indigo-50 rounded-full p-3 mb-3" :size="54"/><b>No incident reports yet</b><p><small>Reports will appear here after log analysis.</small></p></div>
-   <div v-for="i in incidents" :key="i.id" class="py-4 border-t border-slate-100 break-words"><small>#{{i.id}} · {{services.find(s=>s.id===i.service_id)?.name}} · {{date(i.created_at)}}</small><p>{{i.summary}}</p><b>{{i.status}}</b></div>
+   <button v-for="i in incidents" :key="i.id" class="block w-full text-left py-4 border-t border-slate-100 break-words hover:bg-slate-50" @click="openReport(i.id)">
+     <small>#{{i.id}} · {{services.find(s=>s.id===i.service_id)?.name}} · {{date(i.created_at)}}</small>
+     <span class="block">{{i.summary}}</span>
+     <b class="text-indigo-700">{{i.status}} · Open report →</b>
+   </button>
   </section>
   <section v-if="route.path!='/incidents'" class="panel"><h2>Service registry</h2>
    <p v-if="!services.length" class="mt-5 text-slate-600">Add your first service to organize future incident reports.</p>
