@@ -1,0 +1,12 @@
+@import "tailwindcss";
+body { background:#f5f7fb;color:#19253b;font:15px/1.55 "Segoe UI",sans-serif }
+button,a {cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+button:hover{filter:brightness(.92)}
+.panel { @apply rounded-2xl bg-white border border-slate-200 p-6 shadow-xs }
+.action { @apply inline-flex items-center justify-center gap-2 bg-indigo-600 text-white px-4 py-2.5 rounded-lg font-semibold }
+h2 { @apply text-lg font-semibold tracking-tight }
+small { @apply text-sm text-slate-500 }
+.router-link-active { @apply bg-indigo-50 text-indigo-700 }
+nav a { @apply flex items-center gap-2 rounded-lg px-3 py-2 font-medium hover:bg-slate-100 }
+dialog { @apply m-auto w-96 max-w-[94vw] rounded-2xl p-6 text-slate-900 backdrop:bg-slate-950/40 }

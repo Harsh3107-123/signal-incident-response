@@ -1,0 +1,1 @@
+{"name":"signal-dashboard","private":true,"type":"module","scripts":{"dev":"vite","build":"vue-tsc --noEmit && vite build"},"dependencies":{"@tailwindcss/vite":"^4.3.5","@vitejs/plugin-vue":"^6.1.2","lucide-vue-next":"^0.545.0","tailwindcss":"^4.3.5","typescript":"^5.9.3","vite":"^7.3.8","vue":"^3.5.48","vue-router":"^4.6.5","vue-tsc":"^3.4.4"}}
