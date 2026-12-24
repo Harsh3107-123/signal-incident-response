@@ -13,8 +13,10 @@ model_lock = Lock()
 def load_model():
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tokenizer = AutoTokenizer.from_pretrained(MODEL, local_files_only=True)
-    model = AutoModelForCausalLM.from_pretrained(MODEL, local_files_only=True,
-                                                use_safetensors=True)
+    # Keep the checkpoint precision to avoid doubling memory on CPU.
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL, local_files_only=True, use_safetensors=True, dtype="auto"
+    )
     return tokenizer, model.eval()
 
 

@@ -1,17 +1,18 @@
+import logging
 from datetime import datetime
 from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, Form
 from .analysis import analyze
 from . import knowledge
-from .diagnosis import diagnose
+from .workflow import SCENARIOS, supported, workflow
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 from .db import session
 from .models import Service, Incident
 
-app = FastAPI(title="Signal", version="0.3.0")
+app = FastAPI(title="Signal", version="0.4.0")
 
 @app.exception_handler(OperationalError)
 @app.exception_handler(ProgrammingError)
@@ -108,16 +109,55 @@ def search_runbooks(q: str = Query(min_length=3, max_length=300), db: Session = 
         raise HTTPException(503, "Download the local embedding model first.") from exc
 
 
+def lock_report(db, incident_id):
+    # Concurrent clicks must see the first committed decision before proceeding.
+    report = db.get(Incident, incident_id, with_for_update=True, populate_existing=True)
+    if not report:
+        raise HTTPException(404, "Incident not found.")
+    return report
+
+
+def save_result(db, report, state):
+    report.status = state["status"]
+    report.diagnosis = state["result"]
+    db.commit()
+    return state["result"]
+
+
 @app.post("/api/v1/incidents/{incident_id}/diagnosis")
 def create_diagnosis(incident_id: int, db: Session = Depends(session)):
-    report = incident(incident_id, db)
-    if report.diagnosis:
+    report = lock_report(db, incident_id)
+    if report.diagnosis and report.diagnosis.get("review"):
         return report.diagnosis
     try:
-        result = diagnose(db, report.windows or [])
+        saved = report.diagnosis or {}
+        state = workflow.invoke({"db": db, "windows": report.windows or [],
+                                 "result": saved if saved.get("status") == "hypothesis" else {}})
     except OSError as exc:
+        logging.exception("Local diagnosis failed")
         raise HTTPException(503, "Local model unavailable. Check the model setup in README.") from exc
-    if result["status"] == "hypothesis":
-        report.diagnosis = result
-        db.commit()
-    return result
+    return save_result(db, report, state)
+
+
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    proposal_id: str = Field(min_length=1, max_length=64)
+    approved: StrictBool
+    comment: str = Field(default="", max_length=500)
+
+
+@app.post("/api/v1/incidents/{incident_id}/decision")
+def decide(incident_id: int, decision: Decision, db: Session = Depends(session)):
+    if not decision.approved and not decision.comment:
+        raise HTTPException(422, "Enter a reason for rejecting the proposal.")
+    report = lock_report(db, incident_id)
+    result = report.diagnosis or {}
+    review = result.get("review", {})
+    if (report.status != "Awaiting approval" or review.get("status") != report.status
+            or review.get("id") != decision.proposal_id):
+        raise HTTPException(409, "Proposal no longer pending. Reopen the report.")
+    if not supported(result) or review["action"] != SCENARIOS[result["title"]][0]:
+        raise HTTPException(409, "The proposal no longer matches the supported actions.")
+    state = workflow.invoke({"result": result, "approved": decision.approved,
+                             "comment": decision.comment})
+    return save_result(db, report, state)

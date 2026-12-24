@@ -45,6 +45,7 @@ def test_local_rag():
                 assert response.status_code == 200, response.text
                 result = response.json()
                 assert result["status"] == "hypothesis", result
+                assert result["review"]["status"] == "Awaiting approval"
                 quote = result["sources"][result["citation"] - 1]["excerpt"]
                 assert quote.splitlines() == [result["title"], result["hypothesis"], result["check"]]
                 db.expire_all()

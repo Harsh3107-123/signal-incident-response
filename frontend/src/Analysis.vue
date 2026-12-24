@@ -121,7 +121,8 @@ defineExpose({load})
         <p v-for="reason in selected.reasons" :key="reason" class="text-orange-800">{{reason}}</p>
       </div>
       <small>Compared with this file’s median. A flag requires a negative Isolation Forest score and a significant metric change. Missing minutes are omitted.</small>
-      <Diagnosis v-if="windows.some(w => w.flagged)" :key="report.id" :id="report.id" :saved="report.diagnosis"/>
+      <Diagnosis v-if="windows.some(w => w.flagged)" :key="report.id" :id="report.id"
+        :saved="report.diagnosis" @changed="emit('saved')"/>
     </template>
     <p v-else>No minute data for this older report.</p>
   </div>

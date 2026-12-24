@@ -2,6 +2,19 @@
 
 Signal groups HTTP request logs into minute windows and highlights unusual traffic for review. Phase 3 adds local runbook retrieval and cited hypotheses. It never runs remediation.
 
+## Phase 4 · Review an incident
+
+For a Phase 3 checkout, install the updated lock file and restart the API and Vue servers below. No database migration or model download is needed for this upgrade.
+
+1. Analyze the sample and click **Investigate with AI**. For older saved hypotheses click **Check for a simulation**.
+2. Review the evidence and suggested exercise. Normal traffic and insufficient or unsupported evidence cannot enter approval.
+3. Choose **Approve simulation** and confirm, or enter a note and choose **Reject proposal**. Decisions are final. Upload the sample again to try the other path.
+4. Reopen the report from Incidents to see the outcome, timestamp and note. Never enter secrets in a note.
+
+The first LangGraph run investigates and checks the quoted runbook section against the fixed scenarios in `backend/app/workflow.py`. PostgreSQL stores the pending proposal in the existing diagnosis JSON. No worker stays open while you review. A second graph run records rejection or returns a predefined fictional outcome. It does not contact a service or confirm recovery.
+
+POST `/api/v1/incidents/{id}/decision` accepts `proposal_id` from the saved review, a boolean `approved`, and a `comment` (required for rejection). A row lock prevents two decisions. Stale and duplicate requests return HTTP 409. This single-user local app has no user authentication.
+
 ## Try Phase 3
 
 After setup, analyze the sample CSV and click **Investigate with AI**. The first request loads the models. Check the highlighted minute and expand the numbered runbook sources. Reopen the report from Incidents to see the saved result.
