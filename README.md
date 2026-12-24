@@ -1,6 +1,27 @@
 # Signal incident response
 
-Signal groups HTTP request logs into minute windows and highlights unusual traffic for review. It does not infer root causes or run remediation.
+Signal groups HTTP request logs into minute windows and highlights unusual traffic for review. Phase 3 adds local runbook retrieval and cited hypotheses. It never runs remediation.
+
+## Try Phase 3
+
+After setup, analyze the sample CSV and click **Investigate with AI**. The first request loads the models. Check the highlighted minute and expand the numbered runbook sources. Reopen the report from Incidents to see the saved result.
+
+- MiniLM embeds the symptoms of one flagged minute. PostgreSQL ranks up to three passages by cosine similarity. The initial 0.35 cutoff is a heuristic, not a confidence score.
+- TinyLlama runs on CPU. It scores the possible answer letters in a prompt containing the observation and retrieved sections. The winning section supplies both the possible cause and verification step verbatim. This constrained approach keeps the citations exact. Metrics alone cannot prove the root cause.
+- No flagged minutes means no diagnosis. With no qualifying match, investigate manually. Reindexing leaves previously saved citations intact.
+- Add reviewed Markdown files to `backend/knowledge`. Each section has three lines: a `## Title`, one hypothesis and one verification step. Keep sections under 600 characters and free of secrets. Run `.venv/Scripts/python -m app.knowledge` from backend to replace the Markdown index.
+- API: GET `/api/v1/knowledge?q=slow%20queries` and POST `/api/v1/incidents/{id}/diagnosis`.
+
+### First model setup or Phase 2 upgrade
+
+From the repository root, after creating the virtual environment, install the updated dependencies. Download missing public model files once (about 2.3 GB). The API uses only the local cache, with no hosted inference or API key.
+
+```powershell
+backend/.venv/Scripts/python -m pip install -r backend/requirements.lock
+backend/.venv/Scripts/python -c "from huggingface_hub import snapshot_download; [snapshot_download(name, allow_patterns=['*.json','model.safetensors','*.txt','tokenizer.model']) for name in ['sentence-transformers/all-MiniLM-L6-v2','TinyLlama/TinyLlama-1.1B-Chat-v1.0']]"
+```
+
+Then run the restart steps below, including indexing. The integration tests use the same model cache.
 
 ## Try Phase 2
 
@@ -23,6 +44,7 @@ Use PowerShell in this folder with Docker Desktop running. The prepared workspac
 docker compose --env-file backend/.env up -d --wait db
 Set-Location backend
 .venv/Scripts/python -m alembic upgrade head
+.venv/Scripts/python -m app.knowledge
 .venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 

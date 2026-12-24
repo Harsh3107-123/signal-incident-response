@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue'
 import {Upload} from 'lucide-vue-next'
+import Diagnosis, {type DiagnosisResult} from './Diagnosis.vue'
 
 type Minute = {
   minute: string
@@ -11,7 +12,13 @@ type Minute = {
   flagged: boolean
   reasons: string[]
 }
-type Report = {id:number, service_id:number, summary:string, windows:Minute[] | null}
+type Report = {
+  id:number
+  service_id:number
+  summary:string
+  windows:Minute[] | null
+  diagnosis:DiagnosisResult | null
+}
 const props = defineProps<{services:{id:number,name:string}[]}>()
 const emit = defineEmits(['saved'])
 const service = ref<number>()
@@ -72,7 +79,7 @@ defineExpose({load})
     <h2>Analyze request logs</h2>
     <a href="/sample.csv" download class="text-indigo-700 underline">Download sample CSV</a>
   </div>
-  <p class="my-2 text-sm text-slate-600">10–1,440 observed minutes · UTF-8 · 2 MiB max. Only minute summaries are saved.</p>
+  <p class="my-2 text-sm text-slate-600">10–1,440 observed minutes · UTF-8 · 2 MiB max. Reports and diagnoses stay local. Raw logs are discarded.</p>
   <details class="text-sm mb-4">
     <summary class="cursor-pointer text-indigo-700">Accepted formats</summary>
     <p>CSV columns: timestamp,status,latency_ms</p>
@@ -114,6 +121,7 @@ defineExpose({load})
         <p v-for="reason in selected.reasons" :key="reason" class="text-orange-800">{{reason}}</p>
       </div>
       <small>Compared with this file’s median. A flag requires a negative Isolation Forest score and a significant metric change. Missing minutes are omitted.</small>
+      <Diagnosis v-if="windows.some(w => w.flagged)" :key="report.id" :id="report.id" :saved="report.diagnosis"/>
     </template>
     <p v-else>No minute data for this older report.</p>
   </div>

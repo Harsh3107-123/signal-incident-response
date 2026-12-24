@@ -1,6 +1,8 @@
 from datetime import datetime
 from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, Form
 from .analysis import analyze
+from . import knowledge
+from .diagnosis import diagnose
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
@@ -9,7 +11,7 @@ from sqlalchemy.orm import Session
 from .db import session
 from .models import Service, Incident
 
-app = FastAPI(title="Signal", version="0.2.0")
+app = FastAPI(title="Signal", version="0.3.0")
 
 @app.exception_handler(OperationalError)
 @app.exception_handler(ProgrammingError)
@@ -62,6 +64,7 @@ def incidents(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)
 
 class Analysis(Report):
     windows: list[dict] | None
+    diagnosis: dict | None
 
 
 @app.post("/api/v1/incidents", response_model=Analysis, status_code=201)
@@ -94,4 +97,27 @@ def incident(incident_id: int, db: Session = Depends(session)):
     result = db.get(Incident, incident_id)
     if not result:
         raise HTTPException(404, "Incident not found.")
+    return result
+
+
+@app.get("/api/v1/knowledge")
+def search_runbooks(q: str = Query(min_length=3, max_length=300), db: Session = Depends(session)):
+    try:
+        return knowledge.search(db, q)
+    except OSError as exc:
+        raise HTTPException(503, "Download the local embedding model first.") from exc
+
+
+@app.post("/api/v1/incidents/{incident_id}/diagnosis")
+def create_diagnosis(incident_id: int, db: Session = Depends(session)):
+    report = incident(incident_id, db)
+    if report.diagnosis:
+        return report.diagnosis
+    try:
+        result = diagnose(db, report.windows or [])
+    except OSError as exc:
+        raise HTTPException(503, "Local model unavailable. Check the model setup in README.") from exc
+    if result["status"] == "hypothesis":
+        report.diagnosis = result
+        db.commit()
     return result
