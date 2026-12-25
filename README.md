@@ -1,6 +1,35 @@
-# Signal incident response
+# Signal | AI incident response
 
-Signal groups HTTP request logs into minute windows and highlights unusual traffic for review. Phase 3 adds local runbook retrieval and cited hypotheses. It never runs remediation.
+Upload a request log, inspect anomalous minutes, compare a possible cause with a cited runbook and approve or reject a simulation. All model inference runs locally. The simulator has no access to production services.
+
+[Watch the synthetic demo](docs/signal-demo.webm) · [Try the sample CSV](frontend/public/sample.csv) · [Deployment guide](docs/deployment.md)
+
+## Docker quick start
+
+Use Docker Desktop with Linux containers and Compose v2. Run these PowerShell commands from the repository root. Keep your existing `backend/.env` if you already have one. The password must match the persistent database volume.
+
+```powershell
+if (!(Test-Path backend/.env)) {
+    $password = [guid]::NewGuid().ToString('N')
+    Set-Content -Encoding ascii backend/.env "SIGNAL_PASSWORD=$password"
+}
+New-Item -Force -ItemType Directory backend/models,backend/storage | Out-Null
+docker compose --env-file backend/.env build app
+docker compose --env-file backend/.env run --rm --no-deps -e HF_HUB_OFFLINE=0 app python -m app.download_models
+docker compose --env-file backend/.env up -d --wait
+```
+
+Open [Signal](http://127.0.0.1:18080), [Evaluation](http://127.0.0.1:18080/evaluation) or the [API docs](http://127.0.0.1:18080/docs). The download is needed only on first setup or when replacing the model cache. Subsequent starts use the last command. Stop with `docker compose --env-file backend/.env stop`.
+
+This is a **single-user localhost deployment**. It has no authentication. Keep the published ports on loopback. For native development use the Windows instructions further down.
+
+## Architecture
+
+Vue 3 and TypeScript build to static files served by FastAPI. SQLAlchemy connects to PostgreSQL 17 with pgvector. Isolation Forest detects unusual minutes. MiniLM retrieves runbook sections, TinyLlama selects a hypothesis and LangGraph routes the review. PostgreSQL preserves pending decisions and their outcomes across restarts.
+
+## Measured limitations
+
+The reference run on 20 synthetic incidents and four controls achieved 1.00 minute F1, 12/20 retrieval hits and 8/20 exact cause matches. First-passage selection also matched 8/20. All 16 returned hypotheses matched their cited text. Four cases had no hypothesis. Median time was 24.55 seconds and p95 was 32.855 seconds on the development machine. The cases are deliberately simple and several causes share symptoms. Treat suggestions as investigation leads, never confirmed diagnoses.
 
 ## Phase 5 · Analytics and evaluation
 

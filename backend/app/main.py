@@ -1,20 +1,40 @@
-import logging
 import json
-from .benchmark import OUTPUT
+import logging
 from datetime import datetime
+from pathlib import Path
+
 from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, Form
-from .analysis import analyze
-from . import knowledge
-from .workflow import SCENARIOS, supported, workflow
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import select, text, func
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.orm import Session, load_only
+
+from . import knowledge
+from .analysis import analyze
+from .benchmark import OUTPUT
 from .db import session
 from .models import Service, Incident
+from .workflow import SCENARIOS, supported, workflow
 
-app = FastAPI(title="Signal", version="0.5.0")
+app = FastAPI(title="Signal", version="0.6.0")
+
+# Docker serves the built Vue app. Development still uses Vite.
+web = Path(__file__).resolve().parents[1] / "web"
+if web.is_dir():
+    app.mount("/assets", StaticFiles(directory=web / "assets"))
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/incidents", include_in_schema=False)
+    @app.get("/services", include_in_schema=False)
+    @app.get("/evaluation", include_in_schema=False)
+    def dashboard():
+        return FileResponse(web / "index.html")
+
+    @app.get("/sample.csv", include_in_schema=False)
+    def sample():
+        return FileResponse(web / "sample.csv")
 
 @app.exception_handler(OperationalError)
 @app.exception_handler(ProgrammingError)
