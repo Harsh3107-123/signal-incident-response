@@ -5,6 +5,6 @@ import './style.css'
 
 const router = createRouter({
   history: createWebHistory(),
-  routes: ['/', '/services', '/incidents'].map(path => ({path, component: Dashboard}))
+  routes: ['/', '/services', '/incidents', '/evaluation'].map(path => ({path, component: Dashboard}))
 })
 createApp({render: () => h(RouterView)}).use(router).mount('#app')

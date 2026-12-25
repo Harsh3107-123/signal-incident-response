@@ -31,6 +31,7 @@ const metric = ref<keyof typeof metrics>('p95_ms')
 const windows = computed(() => report.value?.windows ?? [])
 const maximum = computed(() => Math.max(...windows.value.map(w => w[metric.value])))
 const selected = ref<Minute>()
+const flagged = computed(() => windows.value.filter(w => w.flagged))
 const time = (w:Minute) => w.minute.slice(0,16).replace('T',' ')
 
 watch(() => props.services, list => {
@@ -121,7 +122,18 @@ defineExpose({load})
         <p v-for="reason in selected.reasons" :key="reason" class="text-orange-800">{{reason}}</p>
       </div>
       <small>Compared with this file’s median. A flag requires a negative Isolation Forest score and a significant metric change. Missing minutes are omitted.</small>
-      <Diagnosis v-if="windows.some(w => w.flagged)" :key="report.id" :id="report.id"
+      <details v-if="flagged.length" class="mt-4 rounded-xl border border-slate-200 p-4">
+        <summary class="cursor-pointer font-semibold">Flagged evidence · {{flagged.length}} minutes</summary>
+        <div class="max-h-72 overflow-auto">
+          <button v-for="w in flagged" :key="w.minute" @click="selected=w"
+            class="block text-left w-full p-3 rounded-lg mt-1 hover:bg-indigo-50"
+            :class="{'bg-indigo-50':selected===w}">
+            <b>{{time(w)}} UTC</b> · {{w.requests}} requests · {{w.error_pct}}% 5xx · {{w.p95_ms}} ms P95
+            <small class="block">{{w.reasons.join(' · ')}}</small>
+          </button>
+        </div>
+      </details>
+      <Diagnosis v-if="flagged.length" :key="report.id" :id="report.id"
         :saved="report.diagnosis" @changed="emit('saved')"/>
     </template>
     <p v-else>No minute data for this older report.</p>

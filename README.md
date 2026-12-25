@@ -2,6 +2,28 @@
 
 Signal groups HTTP request logs into minute windows and highlights unusual traffic for review. Phase 3 adds local runbook retrieval and cited hypotheses. It never runs remediation.
 
+## Phase 5 · Analytics and evaluation
+
+**Incidents** filters by service and status. Page through ten reports at a time. Open a report and expand **Flagged evidence** to inspect the exact minutes and metrics alongside the diagnosis. **Evaluation** counts every saved report, including normal analyses, separately from the synthetic benchmark.
+
+After database and model setup, run this in PowerShell from the repository root. On memory-limited machines stop the API first and restart it after the benchmark.
+
+```powershell
+Set-Location backend
+.venv/Scripts/python -m app.benchmark
+```
+
+Refresh Evaluation to load or download the latest complete run. The command uses the current runbook index. It does not create incidents or approve simulations. Output is local to `backend/storage/benchmark.json`. GET `/api/v1/benchmark` returns null before the first run. GET `/api/v1/analytics` returns workspace totals.
+
+The benchmark generates 20 synthetic spikes and four normal controls. Each file has 20 observed minutes. Five scenarios vary traffic and spike timing four times each. The pipeline receives only the generated requests. The expected labels are used for scoring. These examples are regression checks, not an independent production dataset. Several causes can produce similar metrics.
+
+- Minute F1 pools flagged minutes across files. A flag outside a labeled spike counts as a false positive.
+- Retrieval measures the expected section title among up to three qualifying matches. The first-passage baseline and model are scored against all incident labels. Abstentions count as misses.
+- Citation matching checks quoted text and action eligibility among returned hypotheses. It does not establish factual correctness.
+- Median and nearest-rank p95 cover parsing through graph completion including cold start, excluding file generation, network and human review.
+
+For frontend tests run `npm.cmd ci` then `npx.cmd playwright test` from frontend with Microsoft Edge installed. They use mocked API fixtures on port 5190. Run the backend tests below for PostgreSQL and real-model integration.
+
 ## Phase 4 · Review an incident
 
 For a Phase 3 checkout, install the updated lock file and restart the API and Vue servers below. No database migration or model download is needed for this upgrade.

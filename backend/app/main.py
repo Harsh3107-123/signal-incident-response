@@ -1,4 +1,6 @@
 import logging
+import json
+from .benchmark import OUTPUT
 from datetime import datetime
 from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, Form
 from .analysis import analyze
@@ -6,13 +8,13 @@ from . import knowledge
 from .workflow import SCENARIOS, supported, workflow
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
-from sqlalchemy import select, text
+from sqlalchemy import select, text, func
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 from .db import session
 from .models import Service, Incident
 
-app = FastAPI(title="Signal", version="0.4.0")
+app = FastAPI(title="Signal", version="0.5.0")
 
 @app.exception_handler(OperationalError)
 @app.exception_handler(ProgrammingError)
@@ -60,8 +62,37 @@ def register(data: Name, db: Session = Depends(session)):
 
 @app.get("/api/v1/incidents", response_model=list[Report])
 def incidents(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
+              service_id: int | None = None, status: str | None = None,
               db: Session = Depends(session)):
-    return db.scalars(select(Incident).order_by(Incident.id.desc()).limit(limit).offset(offset)).all()
+    query = select(Incident).options(load_only(
+        Incident.id, Incident.service_id, Incident.summary, Incident.status, Incident.created_at
+    ))
+    if service_id is not None:
+        query = query.where(Incident.service_id == service_id)
+    if status:
+        query = query.where(Incident.status == status)
+    return db.scalars(query.order_by(Incident.id.desc()).limit(limit).offset(offset)).all()
+
+
+@app.get("/api/v1/analytics")
+def analytics(db: Session = Depends(session)):
+    # Count all reports, independently of the history page and its filters.
+    query = (select(Service.name, Incident.status, func.count())
+             .join(Incident, Incident.service_id == Service.id)
+             .group_by(Service.name, Incident.status).order_by(Service.name))
+    statuses = {}
+    services = {}
+    for name, status, count in db.execute(query):
+        statuses[status] = statuses.get(status, 0) + count
+        services[name] = services.get(name, 0) + count
+    return {"total": sum(statuses.values()), "statuses": statuses, "services": services}
+
+
+@app.get("/api/v1/benchmark")
+def benchmark():
+    if not OUTPUT.exists():
+        return None
+    return json.loads(OUTPUT.read_text(encoding="utf-8"))
 
 class Analysis(Report):
     windows: list[dict] | None

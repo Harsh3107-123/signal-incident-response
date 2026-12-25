@@ -1,3 +1,4 @@
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -6,7 +7,6 @@ from sqlalchemy.orm import Session
 from app import diagnosis, knowledge
 from app.db import engine, session
 from app.main import app
-from app.models import Incident, Service
 
 WINDOW = {"minute": "2026-12-24T10:15:00+00:00", "requests": 12,
           "error_pct": 75, "p95_ms": 1800, "flagged": True,
@@ -33,14 +33,12 @@ def test_local_rag():
                 assert len(matches) == 3
                 assert any("Database contention" in p["excerpt"] for p in matches)
 
-                service = Service(name="rag-" + uuid4().hex)
-                db.add(service)
-                db.flush()
-                report = Incident(service_id=service.id, status="Review",
-                                  summary="Spike", windows=[WINDOW])
-                db.add(report)
-                db.flush()
-                url = f"/api/v1/incidents/{report.id}"
+                service = client.post("/api/v1/services", json={"name": "rag-" + uuid4().hex}).json()
+                sample = Path(__file__).parents[1] / "frontend/public/sample.csv"
+                upload = client.post("/api/v1/incidents", data={"service_id": service["id"]},
+                                     files={"file": ("sample.csv", sample.read_bytes())})
+                assert upload.status_code == 201
+                url = f"/api/v1/incidents/{upload.json()['id']}"
                 response = client.post(url + "/diagnosis")
                 assert response.status_code == 200, response.text
                 result = response.json()
@@ -51,6 +49,13 @@ def test_local_rag():
                 db.expire_all()
                 assert client.get(url).json()["diagnosis"] == result
                 assert client.post(url + "/diagnosis").json() == result
+                before = client.get("/api/v1/analytics").json()["statuses"]
+                decision = {"approved": True, "proposal_id": result["review"]["id"]}
+                assert client.post(url + "/decision", json=decision).status_code == 200
+                after = client.get("/api/v1/analytics").json()["statuses"]
+                assert after.get("Awaiting approval", 0) == before["Awaiting approval"] - 1
+                assert after["Simulated"] == before.get("Simulated", 0) + 1
+                assert client.get(url).json()["status"] == "Simulated"
             finally:
                 app.dependency_overrides.clear()
         transaction.rollback()

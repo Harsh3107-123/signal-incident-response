@@ -9,3 +9,5 @@ dist/
 *.tsbuildinfo
 *.log
 backend/storage/
+frontend/test-results/
+frontend/playwright-report/

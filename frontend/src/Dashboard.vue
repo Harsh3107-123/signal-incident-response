@@ -2,17 +2,29 @@
 import {ref,onMounted,computed} from 'vue'
 import {useRoute} from 'vue-router'
 import Analysis from './Analysis.vue'
+import Evaluation from './Evaluation.vue'
 
 const analysis = ref<InstanceType<typeof Analysis>>()
 function openReport(id:number) {
   analysis.value?.load(id)
   document.getElementById('analysis')?.scrollIntoView()
 }
-import {Activity, LayoutDashboard, Server, History, Plus, RefreshCw, Database, Inbox, X} from 'lucide-vue-next'
+import {Activity, LayoutDashboard, Server, History, Plus, RefreshCw, Database, Inbox, X, ChartColumn} from 'lucide-vue-next'
 
 type Service={id:number,name:string,created_at:string}
 type Incident={id:number,service_id:number,status:string,summary:string,created_at:string}
-const links=[{path:'/',name:'Overview',icon:LayoutDashboard},{path:'/services',name:'Services',icon:Server},{path:'/incidents',name:'Incidents',icon:History}]
+const links=[
+  {path:'/',name:'Overview',icon:LayoutDashboard},
+  {path:'/services',name:'Services',icon:Server},
+  {path:'/incidents',name:'Incidents',icon:History},
+  {path:'/evaluation',name:'Evaluation',icon:ChartColumn}
+]
+const stats = ref<{total:number,statuses:Record<string,number>,services:Record<string,number>}>({total:0,statuses:{},services:{}})
+const serviceFilter = ref('')
+const statusFilter = ref('')
+const page = ref(0)
+const hasNext = ref(false)
+const revision = ref(0)
 const route=useRoute()
 const services=ref<Service[]>([]), incidents=ref<Incident[]>([])
 const modal=ref<HTMLDialogElement>(), name=ref(''), error=ref(''), version=ref(''), busy=ref(false), saving=ref(false)
@@ -23,12 +35,20 @@ async function request(path:string,init?:RequestInit){
   if(!r.ok) throw new Error(r.status===409?'That service already exists.':'Check the API and database connection.')
   return r.json()
 }
-async function refresh(){
+async function refresh(nextPage=0){
   busy.value=true
   try{
-    const [health,list,recent]=await Promise.all(['health','services','incidents'].map(p=>request(p)))
+    // Request one extra row so we know when to offer the next page.
+    const params = new URLSearchParams({limit:'11', offset:String(nextPage*10)})
+    if(serviceFilter.value) params.set('service_id',serviceFilter.value)
+    if(statusFilter.value) params.set('status',statusFilter.value)
+    const [health,list,recent,counts]=await Promise.all(['health','services','incidents?'+params,'analytics'].map(p=>request(p)))
     services.value=list
-    incidents.value=recent
+    incidents.value=recent.slice(0,10)
+    hasNext.value=recent.length>10
+    page.value=nextPage
+    stats.value=counts
+    revision.value++
     version.value=health.pgvector
   } catch {version.value=''}
   finally{busy.value=false}
@@ -58,13 +78,14 @@ onMounted(refresh)
 <main class="max-w-6xl mx-auto px-5 py-10">
  <div class="flex items-center gap-3 flex-wrap mb-7">
   <div class="mr-auto"><div class="text-xs uppercase tracking-widest font-bold text-indigo-600">Incident response</div><h1 class="text-3xl font-bold tracking-tight mt-1">{{heading}}</h1></div>
-  <button aria-label="Refresh" class="panel !p-3 !rounded-lg" :disabled="busy" @click="refresh"><RefreshCw :size="18" :class="{'animate-spin':busy}"/></button>
+  <button aria-label="Refresh" class="panel !p-3 !rounded-lg" :disabled="busy" @click="refresh()"><RefreshCw :size="18" :class="{'animate-spin':busy}"/></button>
   <button class="action" :disabled="!version || busy" @click="name='';error='';modal?.showModal()"><Plus :size="18"/>Add service</button>
  </div>
  <div v-if="!version" role="status" class="panel">{{busy?'Connecting…':'Workspace unavailable. Check FastAPI and PostgreSQL, then refresh.'}}</div>
+ <Evaluation v-else-if="route.path==='/evaluation'" :key="revision" :stats="stats"/>
  <template v-else>
  <div v-if="route.path==='/'" class="grid sm:grid-cols-3 gap-4 mb-5">
-  <section class="panel" v-for="item in [{label:'Registered services',icon:Server,value:services.length},{label:'Recent incidents (last 50)',icon:Activity,value:incidents.length},{label:'PostgreSQL · pgvector '+version,icon:Database,value:'Connected'}]" :key="item.label">
+  <section class="panel" v-for="item in [{label:'Registered services',icon:Server,value:services.length},{label:'All reports',icon:Activity,value:stats.total},{label:'PostgreSQL · pgvector '+version,icon:Database,value:'Connected'}]" :key="item.label">
    <small class="flex gap-2 items-center"><component :is="item.icon" :size="17"/>{{item.label}}</small>
    <div class="font-semibold text-2xl mt-3" :class="{'text-emerald-700':item.icon===Database}">{{item.value}}</div>
   </section>
@@ -72,13 +93,28 @@ onMounted(refresh)
  <Analysis v-if="route.path!='/services'" ref="analysis" :services="services" @saved="refresh"/>
  <div class="grid gap-5" :class="{'lg:grid-cols-[1.6fr_1fr]':route.path==='/'}">
   <section v-if="route.path!='/services'" class="panel">
-   <h2>Recent incidents</h2><small>Latest 50 reports across your services</small>
-   <div v-if="!incidents.length" class="text-center py-14"><Inbox class="mx-auto text-indigo-500 bg-indigo-50 rounded-full p-3 mb-3" :size="54"/><b>No incident reports yet</b><p><small>Reports will appear here after log analysis.</small></p></div>
+   <h2>Incident history</h2>
+   <div class="flex flex-wrap gap-2 my-4">
+     <select aria-label="Filter service" v-model="serviceFilter" :disabled="busy" @change="refresh()" class="border rounded-lg p-2 max-w-full">
+       <option value="">All services</option>
+       <option v-for="s in services" :value="String(s.id)" :key="s.id">{{s.name}}</option>
+     </select>
+     <select aria-label="Filter status" v-model="statusFilter" :disabled="busy" @change="refresh()" class="border rounded-lg p-2">
+       <option value="">All statuses</option>
+       <option v-for="s in ['Normal','Review','Needs investigation','Awaiting approval','Simulated','Rejected']" :key="s">{{s}}</option>
+     </select>
+   </div>
+   <div v-if="!incidents.length" class="text-center py-14"><Inbox class="mx-auto text-indigo-500 bg-indigo-50 rounded-full p-3 mb-3" :size="54"/><b>No matching reports</b></div>
    <button v-for="i in incidents" :key="i.id" class="block w-full text-left py-4 border-t border-slate-100 break-words hover:bg-slate-50" @click="openReport(i.id)">
      <small>#{{i.id}} · {{services.find(s=>s.id===i.service_id)?.name}} · {{date(i.created_at)}}</small>
      <span class="block">{{i.summary}}</span>
      <b class="text-indigo-700">{{i.status}} · Open report →</b>
    </button>
+   <div v-if="page || hasNext" class="flex justify-between mt-4">
+     <button :disabled="busy || !page" @click="refresh(page-1)">Previous</button>
+     <small>Page {{page+1}}</small>
+     <button :disabled="busy || !hasNext" @click="refresh(page+1)">Next</button>
+   </div>
   </section>
   <section v-if="route.path!='/incidents'" class="panel"><h2>Service registry</h2>
    <p v-if="!services.length" class="mt-5 text-slate-600">Add your first service to organize future incident reports.</p>
